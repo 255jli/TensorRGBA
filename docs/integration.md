@@ -1,94 +1,119 @@
-# Integrating your model into a PNG
+# Integrating a model
 
-This guide explains how to pack any small PyTorch model into a TensorRGBA PNG and load it in pure JavaScript.
+TensorRGBA separates reversible file storage from model execution:
 
-## 1. Export requirements
+- Use [`packer/packer.py`](../packer/packer.py) or [`packer/index.html`](../packer/index.html)
+  to store arbitrary bytes in the generic `trGB` PNG container and restore
+  them with SHA-256 verification.
+- Use model-specific code and a compatible runtime to execute restored model
+  bytes. A file extension or a PNG container does not define an architecture.
 
-Your model must be fully defined by a flat list of parameters (weights + biases).  
-No dynamic control flow, no external embeddings, no large lookup tables.
+## Choosing an execution path
 
-Recommended maximum size for comfortable browser use: under 2–4 million parameters (float32).
+| Model artifact | What is needed to run it                                                                                                   |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `.onnx`        | ONNX Runtime (or another ONNX runtime) with support for the graph's operators, opset, dtypes, and any external tensor data |
+| `.pt`          | The matching PyTorch model definition or an exported executable graph; checkpoint contents vary                            |
+| `.bin`         | Identify the exact producer and binary schema; `.bin` is not a model standard                                              |
+| `.gguf`        | A runtime that supports the GGUF metadata and the specific model architecture                                              |
 
-## 2. Collect weights in a fixed order
+The browser ONNX demo uses ONNX Runtime Web. It can inspect tensor names,
+shapes, and types, but it cannot infer image preprocessing, tokenization, or
+task-specific output handling. Zero-filled input is only a smoke test.
 
-```python
-def collect_weights(model):
-    weights = []
-    for param in model.parameters():
-        weights.append(param.detach().cpu().contiguous().view(-1))
-    return torch.cat(weights).numpy().astype(np.float32)
-```
+## Running the examples locally
 
-The order of `model.parameters()` must stay identical between export and the JavaScript reconstruction.
+From the repository root, run `python -m http.server 8000` and open
+`http://localhost:8000/`. This is a static file server for the pages and their
+assets, not an inference server. The examples process model files in the
+browser. The ONNX Runner fetches ONNX Runtime Web from jsDelivr; it does not
+send the selected model bytes to that CDN.
 
-## 3. Header format (64 bytes)
+## What goes into a `trGB` PNG
 
-| Offset | Size | Content                          |
-|--------|------|----------------------------------|
-| 0      | 8    | Magic `TRGBA001`                 |
-| 8      | 1    | Mode (0 = float32, 1 = int8)     |
-| 9      | 2    | Extra dimension / noise dim      |
-| 11     | 1    | Number of classes or flags       |
-| 12     | 4    | Total parameter count            |
-| 16     | 4    | min value (int8 only)            |
-| 20     | 4    | scale (int8 only)                |
-| 24–63  | 40   | Reserved / future metadata       |
+PNG is a sequence of typed chunks. TensorRGBA adds a custom ancillary chunk
+named `trGB` that stores metadata (filename, original length, byte order, and
+SHA-256). Version 2 supports Morton and row-major pixel layouts, while
+decoders retain support for version 1 Morton files. The original file bytes
+are placed in RGBA pixels in `IDAT`; the encoder selects a standard PNG filter
+for each row before DEFLATE compression. This is not encryption, quantization,
+or a model runtime.
 
-After the header come the raw weight bytes.
+The browser packer caps files at 50 MiB, input PNGs at 75 MiB, and decoded
+pixels at 64 MiB. The 50 MiB cap is a conservative product limit, not a
+benchmark-derived guarantee. Power-of-two dimensions can make a file of that
+size occupy 64 MiB of decoded RGBA pixels, while the source, PNG, and
+temporary buffers may coexist. Actual peak memory varies by browser and
+device. These limits reduce risk; they cannot ensure an operation will fit
+every device.
 
-## 4. Float32 packing
+## Minimal browser starter
 
-Each float32 becomes one RGBA pixel (4 bytes).  
-Pad the image to a square if needed.
+[`templates/browser_minimal.html`](../templates/browser_minimal.html) is a
+plain-HTML scaffold for a model whose weights have already been exported as a
+raw binary file. It demonstrates local file loading, a JSON input field, and
+where to connect model-specific inference. It intentionally contains no CSS
+and does not run a model until `runModelSpecific()` is implemented.
 
-## 5. Int8 packing
+The starter does not decode `trGB` PNG containers or parse `.pt`, GGUF, or
+other model formats. Restore a container first, then implement the exact
+weight layout, preprocessing, forward pass, and output handling for the model.
+The starter carries a copyright and SPDX license header. When redistributing
+it, retain that header and include the project [`LICENSE`](../LICENSE) with
+the distribution.
 
-Min-max quantize the entire weight tensor to 0–255, store `min` and `scale` in the header, then pack 4 quantized values per pixel.
+ONNX is not mandatory for a model-specific browser implementation. A custom
+JavaScript loader and forward pass can read a known weight layout and run
+without ONNX Runtime or WASM, but this is not generic and may be CPU-intensive.
+The ONNX Runner uses ONNX Runtime Web because ONNX provides a portable graph
+format with a browser runtime. A `.pt` or `.bin` file can be converted only
+when its exact format, architecture, input/output behavior, and supported
+operators are known; the repository does not provide a universal converter.
 
-## 6. JavaScript side
+## Model-specific integration steps
 
-1. Fetch the PNG as `ArrayBuffer`.
-2. Decode with the pure JS PNG decoder (`png_decoder.js`) — never use Canvas or ImageBitmap for model data.
-3. Read the 64-byte header.
-4. Reconstruct `Float32Array` of weights.
-5. Rebuild layers in the exact same order used during export.
-6. Run forward pass with simple matrix multiplies.
+1. Identify model code, version, architecture, parameter names, shapes, and
+   dtypes from a trusted source.
+2. Identify input preprocessing, dynamic dimensions, output semantics, and
+   postprocessing.
+3. Check operator/runtime support and whether the model depends on external
+   files or custom operations.
+4. Choose one execution target and use the closest starter in
+   [`templates/`](../templates/).
+5. Implement only the model-specific weight loader and inference path. Keep
+   this separate from PNG packing and decoding.
+6. Add tests against known input/output pairs and verify packed files restore
+   byte-for-byte.
 
-## 7. Keeping inference transparent
+The starters intentionally do not claim to execute arbitrary `.pt`, `.bin`,
+or `.gguf` files. Give [`llms.txt`](../llms.txt) to an AI assistant together
+with the trusted model source and these format details; ask it to adapt a
+template for that exact model.
 
-Do not add any post-processing, sharpening, or “magic” filters on the JavaScript side.  
-The output of the network should be exactly what the user sees. This keeps the demo honest and easy to understand.
+## Resource and trust limits
 
-## 8. Recommended project layout for new models
+The browser packer warns at 20 MiB and refuses files above 50 MiB. This limit
+was not established by a device benchmark; see the explanation above. The ONNX
+runner prompts before loading and running, and applies input tensor element
+limits. These are safeguards, not guarantees: the browser cannot report
+reliable free VRAM, and graph intermediates can require much more memory than
+the ONNX file or input tensors.
 
-```
-examples/
-  my_model/
-    train/
-      model.py
-      train.py
-      export_float32.py
-      export_int8.py
-    web/
-      load_model.js
-      inference.js
-      index.html
-```
+Treat models as untrusted. Do not deserialize untrusted PyTorch pickle files
+with unsafe settings. Do not automatically execute a selected model.
 
-Copy the MNIST example in `examples/mnist/` and replace the architecture and
-data loading.
+## Constrained-device direction
 
-## 9. What works well today
+[`templates/esp32_weights.ino`](../templates/esp32_weights.ino) currently reads
+an already-extracted raw little-endian float32 file and prints one value; it
+does not decode a PNG or execute a neural network. A future direction is to
+explore reading and processing PNG/model data in bounded-memory chunks on
+devices such as ESP32. This is not implemented and would require a
+model-specific inference path and hardware validation.
 
-- Small MLPs
-- Tiny CNNs (if you implement the corresponding convolutions in JS)
-- Autoencoders / simple generators
-- Small policy networks for games
+## Legacy example format
 
-## 10. What is still hard
-
-- Large language models (size + attention complexity)
-- Models that need heavy normalization or complex ops
-- Anything that relies on large external embeddings
-
-Start small, keep the JavaScript side simple, and the PNG format stays reliable across platforms.
+The existing MNIST, CIFAR-10, and classifier examples use a model-specific
+`TRGBA001` header and hand-written inference code. Their exported PNGs are not
+generic `trGB` file containers. The two formats serve different purposes and
+are not interchangeable.

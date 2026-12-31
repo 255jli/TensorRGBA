@@ -1,9 +1,19 @@
 # TensorRGBA
 
-Neural network weights stored inside a PNG image.
+[![License: MIT + Commons Clause](https://img.shields.io/badge/license-MIT%20%2B%20Commons%20Clause-blue.svg)](LICENSE)
 
-The trained model lives completely inside one lossless PNG file.
-You load the image in the browser with a pure JavaScript PNG decoder and run inference with pure JavaScript. No backend. No heavy libraries.
+Language: English | [Russian](README.ru.md)
+
+TensorRGBA has two separate jobs:
+
+1. Store arbitrary file bytes in a reversible PNG container and restore them
+   with SHA-256 verification.
+2. Demonstrate inference for specific models using code and runtimes that
+   understand those models.
+
+The PNG container is not a universal model runtime. The existing MNIST,
+CIFAR-10, and classifier examples keep their own model-specific JavaScript
+inference code.
 
 **[Live demos](https://255jli.github.io/TensorRGBA/)** — models load automatically, no file picker required.
 
@@ -14,22 +24,27 @@ You load the image in the browser with a pure JavaScript PNG decoder and run inf
   <img src="docs/images/weight-png.png" alt="Close-up of the PNG that stores the model weights" width="210">
 </p>
 
-The last image is not a texture. It is the weight file. Change it to JPEG and the network stops working.
+The images above illustrate the existing weight-PNG examples. The new general
+file container is described below.
 
 ## What it does
 
-- Packs neural network weights into a PNG in two formats:
-  - **float32** — full precision (1 weight = 1 pixel)
-  - **int8** — quantized (4 weights = 1 pixel)
-- Runs inference entirely on the client with pure JavaScript
+- Packs and restores arbitrary files using the `trGB` v2 PNG chunk, selectable
+  Morton (Z-order) or row-major pixel placement, adaptive PNG filters,
+  DEFLATE, and SHA-256 verification; v1 Morton files remain supported.
+- Provides a browser packer and a dependency-free Python CLI.
+- Provides a separate opt-in browser runner for ONNX models supported by ONNX
+  Runtime Web.
+- Keeps the existing model-specific demos and training/export examples.
 
 ## Examples
 
-| Example | Description | Location | Live |
-|---------|-------------|----------|------|
-| Digits | Handwritten digit generator (MNIST) | `examples/mnist/` | [demo](https://255jli.github.io/TensorRGBA/examples/mnist/web/) |
-| CIFAR-10 | Conditional RGB generator for airplanes and ships | `examples/cifar10/` | [demo](https://255jli.github.io/TensorRGBA/examples/cifar10/web/) |
-| Classifier | MNIST digit classifier — draw a digit and predict | `examples/classifier/` | [demo](https://255jli.github.io/TensorRGBA/examples/classifier/web/) |
+| Example     | Description                                       | Location                        | Live |
+| ----------- | ------------------------------------------------- | ------------------------------- | ---- |
+| Digits      | Handwritten digit generator (MNIST)               | `examples/mnist/`               | [demo](https://255jli.github.io/TensorRGBA/examples/mnist/web/) |
+| CIFAR-10    | Conditional RGB generator for airplanes and ships | `examples/cifar10/`             | [demo](https://255jli.github.io/TensorRGBA/examples/cifar10/web/) |
+| Classifier  | MNIST digit classifier — draw a digit and predict | `examples/classifier/`          | [demo](https://255jli.github.io/TensorRGBA/examples/classifier/web/) |
+| ONNX Runner | Browser runner for supported ONNX graphs          | `examples/onnx_runner/`         | [open](https://255jli.github.io/TensorRGBA/examples/onnx_runner/) |
 
 ## Project structure
 
@@ -38,6 +53,16 @@ examples/
   mnist/                - digit generator
   cifar10/              - airplane / ship RGB GAN
   classifier/           - digit classifier
+  onnx_runner/          - opt-in browser runner for compatible ONNX graphs
+packer/
+  packer.py             - Python standard-library pack/unpack CLI
+  index.html            - browser packer / unpacker
+  container.js          - shared browser container decoder
+templates/
+  browser_minimal.html  - plain-HTML scaffold for model-specific browser inference
+  node_pure.js          - Node.js container restore starter
+  esp32_weights.ino     - ESP32 raw float32 weight reader
+llms.txt                - guidance for AI-assisted model integration
 docs/
   images/               - README screenshots
   integration.md        - how to pack your own model
@@ -46,7 +71,25 @@ index.html              - live demo hub (GitHub Pages)
 requirements.txt
 ```
 
-## Quick start
+## Quick start: try it in your browser
+
+From the repository root, start a small static file server:
+
+```bash
+python -m http.server 8000
+```
+
+Open `http://localhost:8000/`. This server only serves the website files; it
+does not run inference or upload your model. Packing, restoring, and model
+inference happen in the browser. The ONNX Runner downloads ONNX Runtime Web
+from jsDelivr; the selected model bytes stay in the browser.
+
+Open **File packer** to pack and restore a file, or choose one of the model
+demos. The checked-in demo PNGs let you try the existing examples without
+training first. Stop the local static server with `Ctrl+C`.
+
+The browser packer has no Python package dependencies. Python dependencies are
+needed only if you want to train or export the demo models:
 
 ```bash
 python -m venv .venv
@@ -54,7 +97,9 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### Digit generator
+### Train and export a demo model (optional)
+
+For example, to train and export the digit generator:
 
 ```bash
 cd examples/mnist/train
@@ -86,23 +131,141 @@ Open `examples/cifar10/web/index.html`.
 
 ## Ready model files
 
-Examples include exported PNG models. Demos auto-load the int8 variant when opened from the web or GitHub Pages.
+Examples include exported PNG models. Demos auto-load the int8 variant when
+opened from the web or GitHub Pages. These model PNGs use the examples' legacy
+`TRGBA001` weight layout; they are not `trGB` arbitrary-file containers.
+
+## Reversible file container
+
+The Python CLI uses only the Python standard library:
+
+```bash
+python packer/packer.py pack model.onnx model.onnx.png
+python packer/packer.py pack model.onnx model-row.png --order row
+python packer/packer.py unpack model.onnx.png restored-model.onnx
+```
+
+The browser packer shows the source file's SHA-256 after packing. On restore,
+it verifies the recovered bytes against the digest stored in the PNG and shows
+the verified hash. Matching source and restored hashes confirm a byte-exact
+round trip; they are not a digital signature.
+
+The browser packer warns at 20 MiB and refuses source files above 50 MiB. This
+is a conservative browser-side cap, not a benchmark-derived guarantee: a
+50 MiB file can occupy a 4096 × 4096 RGBA image (64 MiB of decoded pixels),
+while the source, encoded PNG, decoded data, and temporary buffers may coexist
+in memory. The unpacker also limits input PNGs to 75 MiB and decoded pixel data
+to 64 MiB. Actual peak memory depends on the browser and device. The Python CLI
+supports PNG sides up to 16,384 pixels, subject to available memory and
+processing time.
+
+Run the dependency-free tests with:
+
+```bash
+python -m unittest discover -s packer/tests -v
+node packer/tests/test_browser_roundtrip.js
+node packer/tests/test_onnx_template.js
+```
+
+| Input data                               | Stored bytes         | Typical PNG size behavior                                            |
+| ---------------------------------------- | -------------------- | -------------------------------------------------------------------- |
+| Repeated or highly structured bytes      | Exact original bytes | DEFLATE may reduce size                                              |
+| Float32 / int8 model weights             | Exact original bytes | Depends on the weight distribution; no reduction is guaranteed       |
+| Already-compressed ONNX / GGUF / archive | Exact original bytes | Often similar in size or slightly larger                             |
+| Random or encrypted data                 | Exact original bytes | Usually little compression; PNG/container overhead can increase size |
+
+Morton placement changes byte order in the image; it does not compress data.
+PNG's DEFLATE stream performs the compression. TensorRGBA does not quantize,
+prune, or change numeric precision. A SHA-256 match confirms restored bytes
+match the hash stored in the container; it is not a signature proving who
+created the file.
+
+## Browser ONNX runner
+
+Open [`examples/onnx_runner/index.html`](examples/onnx_runner/index.html) on a
+static host such as GitHub Pages. Select a `trGB` PNG containing one `.onnx`
+file. The runner reads the ONNX bytes from the PNG into browser memory,
+verifies SHA-256, and passes those bytes to ONNX Runtime Web 1.31.1. It does
+not save an intermediate ONNX file to disk. The runtime library is fetched
+from jsDelivr; model bytes are processed locally.
+
+The runner asks before creating a session and before inference, limits input
+tensor sizes, and lets the user request WASM (CPU) or WebGPU. It does not claim
+to know available VRAM: browsers do not expose a reliable free-GPU-memory
+measurement. Device memory estimates are not VRAM estimates. No browser-side
+limit can guarantee that an unsupported or memory-intensive model will not
+fail or make a tab unresponsive.
+
+ONNX describes a computation graph, but a successful session is not the same
+as a correct application. The selected runtime must support the graph's
+operators and model inputs must be prepared correctly. The generic runner uses
+manual tensor inputs or zero-filled smoke-test values; image preprocessing,
+tokenization, and task-specific output handling require model-specific code.
+External ONNX tensor files are not included when only one `.onnx` file is
+packed.
+
+Treat model files as untrusted input. The runner does not execute a selected
+model automatically, and its tensor limits cannot bound memory used by graph
+intermediates. Do not load untrusted PyTorch pickle checkpoints with unsafe
+deserialization settings. Zero-filled input is only a graph smoke test, and
+the runner does not promise that every ONNX operator or model will work on
+every browser or GPU. See [`llms.txt`](llms.txt) for integration and safety
+guidance.
 
 ## Cross-platform loading
 
-The loader never uses Canvas or ImageBitmap for model data.
-It fetches the file as an ArrayBuffer and decodes the PNG with a pure-JavaScript decoder. This avoids Windows color-profile and gamma issues.
+The existing model examples do not use Canvas or ImageBitmap to decode weight
+bytes. The general container decoder validates PNG chunks and reads pixel
+bytes directly, without color-management transformations.
+
+## What `trGB` means
+
+PNG files are made of typed chunks. TensorRGBA adds a custom ancillary chunk
+named `trGB`; it stores container metadata such as the original filename,
+byte length, pixel layout, and SHA-256. Version 2 supports Morton (Z-order)
+and row-major layouts; readers also accept version 1 Morton files. The encoder
+chooses a standard PNG filter for each row before DEFLATE compression. The
+original file bytes remain lossless; pixel layout does not itself compress or
+execute them.
 
 ## Extending
 
 See `docs/integration.md` for a step-by-step guide on packing your own models.
 
-## Notes
+## Other model formats and templates
 
-- Only PNG is supported. JPEG destroys the weights.
-- The packed image looks like noise — that is expected.
-- No post-processing is applied on the JavaScript side.
+`.pt` can be a PyTorch checkpoint, a state dictionary, or another PyTorch
+serialization; `.bin` is ambiguous; `.gguf` requires a runtime that supports
+its architecture. Packing one of these files into PNG only preserves its
+bytes; it does not convert it to ONNX or make it runnable.
+
+ONNX is used by the generic browser runner because it provides a portable
+computation graph that ONNX Runtime Web can load. ONNX is not required for
+model-specific inference: a developer can write a JavaScript loader and
+forward pass for a known model and its exact weight layout. That implementation
+may run without ONNX Runtime or WASM, but it is model-specific and may use
+substantial CPU. A `.pt`/`.bin` to ONNX conversion is only possible when the
+checkpoint format, architecture, inputs, and exportable operations are known;
+there is no reliable universal converter for arbitrary files. Give
+[`llms.txt`](llms.txt) to your AI assistant along with trusted model code and
+format details, then validate the generated implementation against known
+inputs and outputs.
+
+The current ESP32 sketch only reads an already-extracted raw float32 file; it
+does not decode PNGs or run a model. A future direction is to explore
+bounded-memory, chunked PNG/model processing for constrained devices. That
+capability is not implemented yet.
+
+This packaging format is not a substitute for quantization. It preserves the
+input file bytes exactly; it does not reduce weight precision, prune
+parameters, or promise faster inference. JPEG is lossy and must not be used
+for a TensorRGBA container.
 
 ## License
 
-MIT
+This project is licensed under **MIT + Commons Clause** (see [LICENSE](LICENSE)).
+This is not an unrestricted MIT license: the Commons Clause restricts selling
+the software, including certain paid products or services whose value derives
+substantially from its functionality. Read the full license before
+redistributing or using the code in a paid product; this README is not a legal
+interpretation of how the clause applies to a particular integration.

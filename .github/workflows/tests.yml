@@ -1,0 +1,26 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Test Python container
+        run: python -m unittest discover -s packer/tests -v
+      - name: Test browser packer round trip
+        run: node packer/tests/test_browser_roundtrip.js
+      - name: Test ONNX runner template
+        run: node packer/tests/test_onnx_template.js

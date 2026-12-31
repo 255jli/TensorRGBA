@@ -1,0 +1,96 @@
+# TensorRGBA model-integration instructions
+
+TensorRGBA has separate container and inference layers. Do not describe a
+container PNG as an executable model.
+
+## What the repository currently provides
+
+- `packer/packer.py`: Python-standard-library CLI that packs/restores arbitrary
+  bytes in a PNG `trGB` chunk format.
+- `packer/index.html` and `packer/container.js`: client-side pack/unpack UI and
+  shared decoder. The browser warns above 20 MiB, refuses pack inputs above
+  50 MiB, and bounds PNG decoding. The 50 MiB cap is a conservative policy,
+  not a benchmark-derived memory guarantee: power-of-two dimensions can
+  require up to 64 MiB of decoded RGBA pixels for a file of that size, in
+  addition to source/PNG/temporary memory.
+- `examples/onnx_runner/index.html`: opt-in ONNX Runtime Web 1.31.1 runner for
+  compatible single-file ONNX graphs. It reads a model from a TensorRGBA PNG
+  into browser memory and passes the bytes to the runtime; it does not write an
+  intermediate ONNX file to disk. The runtime script is fetched from jsDelivr;
+  selected model bytes stay local. It is not a universal model runner.
+- `templates/`: intentionally incomplete starters. They restore or read bytes;
+  they do not decode and run arbitrary models or implement model architectures.
+- `examples/mnist`, `examples/cifar10`, and `examples/classifier`: existing
+  model-specific training, export, and inference examples. Their legacy
+  `TRGBA001` weight PNGs are not the generic `trGB` file containers.
+
+## Container guarantees and limits
+
+- Packing preserves the source file byte-for-byte; unpacking verifies SHA-256
+  against the hash stored in the container.
+- The `trGB` v2 container supports reversible Morton and row-major layouts;
+  readers also support v1 Morton files. Standard PNG filters are chosen per
+  row before DEFLATE; output can still be larger than input.
+- This is not quantization, pruning, model conversion, encryption, or a digital
+  signature. The hash detects accidental mismatch but does not authenticate the
+  file's author.
+- `.pt`, `.bin`, `.gguf`, `.onnx`, and other files can be stored, but storage
+  support does not imply execution support.
+- The custom `trGB` PNG chunk contains metadata. Original file bytes are
+  carried in RGBA pixels and compressed in PNG `IDAT`; layout controls pixel
+  placement and does not execute the file.
+
+## Choosing an inference path
+
+- ONNX is one option, not a requirement. The repository's generic browser
+  runner uses ONNX Runtime Web because it can execute compatible ONNX graphs.
+  It requests WASM (CPU) or WebGPU; neither all operators nor all models are
+  guaranteed to work.
+- A model-specific JavaScript implementation can parse a known weight layout
+  and run a forward pass without ONNX Runtime or WASM. This is not a generic
+  `.pt`/`.bin` loader and may use substantial CPU. Use trusted architecture
+  code, exact tensor layouts, preprocessing, and known input/output checks.
+- Do not claim that packing `.pt` or `.bin` into PNG converts it to ONNX or
+  makes it executable. A model-specific export may be possible only after
+  identifying its exact checkpoint format, architecture, inputs, and
+  supported operations. `.bin` alone does not identify a format; never load
+  untrusted PyTorch pickle checkpoints unsafely.
+- `templates/esp32_weights.ino` currently reads an already-extracted raw
+  little-endian float32 file. It does not decode PNG or run inference.
+  Bounded-memory PNG/model processing on constrained hardware is a possible
+  future direction, not an implemented feature.
+
+## Before writing model code
+
+1. Identify the exact model architecture, framework and version, parameter
+   names/order, shapes, dtypes, and checkpoint format.
+2. Identify all inputs, dynamic dimensions, preprocessing/tokenization, output
+   interpretation, and postprocessing from trusted model code or documentation.
+3. Check that the selected runtime supports the operations and any external
+   weight files. A single ONNX file may rely on external tensor data.
+4. Choose one execution target (for example browser JavaScript, ONNX Runtime
+   Web, Node.js, or ESP32 C++). Do not promise GPU use or device-memory safety
+   without testing that exact model and environment.
+5. Start from the closest file in `templates/`, and implement only the
+   model-specific loader and inference path. Keep the container decoder
+   separate from architecture code.
+6. Add tests for known inputs and expected outputs, plus a byte-exact
+   container round trip. State unsupported operators and resource limits.
+
+## Security and correctness
+
+- Treat model files and metadata as untrusted input. Apply strict file, tensor,
+  dimension, and allocation limits; never automatically execute a selected
+  model.
+- Do not load an untrusted PyTorch pickle or use unsafe `torch.load` settings.
+  Prefer trusted checkpoints or a safer tensor-only interchange where
+  appropriate.
+- Do not claim that generic zero-filled tensors are valid task inputs. They
+  are at most a graph smoke test.
+- Do not claim that every ONNX model runs in every browser or on every GPU.
+  Runtime operator coverage, opset versions, data types, and hardware vary.
+- Do not claim that TensorRGBA changes weights or improves inference speed.
+  Any quantization or optimization is a separate, explicit transformation.
+
+If essential architecture or preprocessing details are missing, ask the user
+for them rather than guessing.

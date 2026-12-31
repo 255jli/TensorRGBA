@@ -1,6 +1,7 @@
 # Examples
 
-Models using the TensorRGBA format.
+Model-specific demos using the legacy `TRGBA001` weight format. These are
+separate from the general-purpose `trGB` file container in `packer/`.
 
 | Example | Description | Status |
 |---------|-------------|--------|
@@ -17,4 +18,6 @@ examples/<name>/
   README.md
 ```
 
-The core format (header + float32/int8 packing + pure JS PNG decoder) is shared.
+The examples share a model-weight header, float32/int8 export, and pure
+JavaScript PNG decoder. Their PNG files are not arbitrary-file `trGB`
+containers and cannot be used with the generic file packer interchangeably.
