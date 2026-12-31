@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Minimal browser inference starter</title>
+    <!--
+      Copyright (c) 2026-2027 Arseny Lorentz
+      SPDX-License-Identifier: MIT AND Commons-Clause-1.0
+      Source: https://github.com/255jli/TensorRGBA
+    -->
+  </head>
+  <body>
+    <header>
+      <h1>Minimal browser inference starter</h1>
+      <p>
+        Use this page as a starting point for browser inference when you have
+        weights exported as a raw binary file. It is a scaffold, not a working
+        model demo: the model-specific inference function below is intentionally
+        unimplemented.
+      </p>
+    </header>
+
+    <main>
+      <section>
+        <h2>What this starter does</h2>
+        <ul>
+          <li>Reads a user-selected file into browser memory, up to 50 MiB.</li>
+          <li>Accepts a JSON array of input numbers.</li>
+          <li>Passes the input and raw bytes to <code>runModelSpecific()</code>.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>What you still need to implement</h2>
+        <ol>
+          <li>Export the model weights in a binary layout you control.</li>
+          <li>Parse that exact layout and data type in JavaScript.</li>
+          <li>Add the model's preprocessing, forward pass, and output handling.</li>
+          <li>Replace the JSON input with the real input UI if needed.</li>
+        </ol>
+        <p>
+          This page does not decode TensorRGBA PNG containers or identify
+          PyTorch, GGUF, or other model formats. Restore a container first, or
+          use a model-specific loader.
+        </p>
+      </section>
+
+      <section>
+        <h2>Try the scaffold</h2>
+        <p>Select raw weights, enter a JSON number array, then run the
+          model-specific function. Until you implement that function, the page
+          will report that inference is unavailable.</p>
+
+        <p>
+          <label for="weightsFile">Raw model weights (maximum 50 MiB)</label><br />
+          <input id="weightsFile" type="file" />
+        </p>
+        <p>
+          <label for="modelInput">Example input as a JSON number array</label><br />
+          <textarea id="modelInput" rows="5" cols="60">[]</textarea>
+        </p>
+        <button id="runButton" type="button" disabled>Run model-specific inference</button>
+        <pre id="result" aria-live="polite">Select a raw weights file to begin.</pre>
+      </section>
+    </main>
+
+    <script>
+      "use strict";
+
+      const MAX_WEIGHT_BYTES = 50 * 1024 * 1024;
+      let weightBytes = null;
+      const fileInput = document.getElementById("weightsFile");
+      const runButton = document.getElementById("runButton");
+      const result = document.getElementById("result");
+
+      fileInput.addEventListener("change", async () => {
+        const file = fileInput.files[0];
+        if (!file) {
+          weightBytes = null;
+          runButton.disabled = true;
+          result.textContent = "Select a raw weights file to begin.";
+          return;
+        }
+        if (file.size > MAX_WEIGHT_BYTES) {
+          weightBytes = null;
+          runButton.disabled = true;
+          result.textContent = "This starter refuses files above 50 MiB.";
+          return;
+        }
+        try {
+          weightBytes = new Uint8Array(await file.arrayBuffer());
+          runButton.disabled = false;
+          result.textContent =
+            `${file.name}: ${weightBytes.byteLength} raw bytes loaded. ` +
+            "The bytes are not yet a runnable model.";
+        } catch (error) {
+          weightBytes = null;
+          runButton.disabled = true;
+          result.textContent = `Could not read the file: ${error.message}`;
+        }
+      });
+
+      function runModelSpecific(input, rawWeights) {
+        // Replace this function for the exact exported model:
+        // parse weights, prepare inputs, run inference, and return outputs.
+        throw new Error("Inference is not implemented for a specific model yet.");
+      }
+
+      runButton.addEventListener("click", () => {
+        try {
+          const input = JSON.parse(document.getElementById("modelInput").value);
+          if (!Array.isArray(input) || !input.every(Number.isFinite)) {
+            throw new Error("Input must be a JSON array of finite numbers.");
+          }
+          result.textContent = JSON.stringify(
+            runModelSpecific(input, weightBytes),
+          );
+        } catch (error) {
+          result.textContent = error.message;
+        }
+      });
+    </script>
+  </body>
+</html>

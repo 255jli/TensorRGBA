@@ -1,54 +1,144 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>TensorRGBA Live Demos</title>
-  <style>
-    body {
-      font-family: system-ui, -apple-system, sans-serif;
-      max-width: 640px;
-      margin: 48px auto;
-      padding: 0 16px;
-      background: #0f0f0f;
-      color: #e0e0e0;
-    }
-    h1 { font-size: 1.75rem; margin-bottom: 0.35rem; }
-    p { color: #aaa; line-height: 1.5; }
-    a.card {
-      display: block;
-      background: #1a1a1a;
-      border: 1px solid #333;
-      border-radius: 10px;
-      padding: 16px 18px;
-      margin: 12px 0;
-      color: #eee;
-      text-decoration: none;
-    }
-    a.card:hover { border-color: #3b82f6; }
-    a.card strong { display: block; font-size: 1.05rem; margin-bottom: 4px; }
-    a.card span { color: #888; font-size: 0.9rem; }
-    .repo { margin-top: 28px; font-size: 0.9rem; }
-    .repo a { color: #3b82f6; }
-  </style>
-</head>
-<body>
-  <h1>TensorRGBA</h1>
-  <p>Neural network weights stored inside a PNG. Open a demo — the model loads automatically.</p>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="TensorRGBA examples, reversible PNG file container, and compatible ONNX browser runner."
+    />
+    <title>TensorRGBA</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+      body {
+        max-width: 960px;
+        margin: 48px auto;
+        padding: 0 24px;
+        background: #0f0f0f;
+        color: #e0e0e0;
+      }
+      h1 { font-size: 1.75rem; margin-bottom: 0.35rem; }
+      h2 { font-size: 1.1rem; margin: 0 0 8px; }
+      p { color: #aaa; line-height: 1.5; }
+      a { color: #3b82f6; }
+      a:hover { color: #60a5fa; }
+      ul, ol { margin: 6px 0 16px; padding-left: 20px; }
+      .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+      .grid > .card {
+        min-width: 0;
+        padding: 16px;
+        border: 1px solid #333;
+        border-radius: 10px;
+        background: #1a1a1a;
+        transition: border-color 120ms ease;
+      }
+      .grid > .card:hover { border-color: #3b82f6; }
+      .grid > .card p { margin: 4px 0; }
+      .card[aria-labelledby="onnxSteps"] {
+        margin-top: 16px;
+        padding: 16px 18px;
+        border: 1px solid #333;
+        border-radius: 10px;
+        background: #1a1a1a;
+      }
+      .note {
+        border-left: 3px solid #3b82f6;
+        padding: 10px 12px;
+        background: #111d2e;
+        border-radius: 0 6px 6px 0;
+      }
+      @media (max-width: 700px) {
+        body { padding: 0 16px; }
+        .grid { grid-template-columns: 1fr; }
+      }
+    </style>
+  </head>
+  <body>
+    <h1>TensorRGBA</h1>
+    <p class="subtitle">
+      A lossless PNG container for files, with separate model-specific inference
+      examples.
+    </p>
 
-  <a class="card" href="examples/mnist/web/">
-    <strong>Digit generator</strong>
-    <span>MNIST · noise + label → handwritten digit</span>
-  </a>
-  <a class="card" href="examples/classifier/web/">
-    <strong>Digit classifier</strong>
-    <span>Draw a digit · model predicts the class</span>
-  </a>
-  <a class="card" href="examples/cifar10/web/">
-    <strong>Airplane / ship generator</strong>
-    <span>CIFAR-10 conditional GAN · RGB 32×32</span>
-  </a>
+    <section aria-label="Tools, examples, and templates">
+      <div class="grid">
+        <section class="card">
+          <h2>File packer</h2>
+          <p>
+            Convert arbitrary bytes to a TensorRGBA PNG and restore them with
+            SHA-256 verification.
+          </p>
+          <p><a href="./packer/">Open browser packer</a></p>
+          <p><a href="./packer/packer.py">Python CLI source</a></p>
+        </section>
 
-  <p class="repo">Source: <a href="https://github.com/255jli/TensorRGBA">github.com/255jli/TensorRGBA</a></p>
-</body>
+        <section class="card">
+          <h2>ONNX runner</h2>
+          <p>
+            Opt-in browser inference for ONNX graphs supported by ONNX Runtime
+            Web. Input preparation remains model-specific.
+          </p>
+          <p><a href="./examples/onnx_runner/">Open ONNX runner</a></p>
+        </section>
+
+        <section class="card">
+          <h2>Existing demos</h2>
+          <ul>
+            <li><a href="./examples/mnist/web/">MNIST generator</a></li>
+            <li><a href="./examples/cifar10/web/">CIFAR-10 generator</a></li>
+            <li><a href="./examples/classifier/web/">MNIST classifier</a></li>
+          </ul>
+          <p><a href="https://github.com/255jli/TensorRGBA">Source on GitHub</a></p>
+        </section>
+
+        <section class="card">
+          <h2>Model templates</h2>
+          <ul>
+            <li>
+              <a href="./templates/browser_minimal.html">Browser HTML + JS</a>
+            </li>
+            <li>
+              <a href="./templates/node_pure.js">Node.js byte restoration</a>
+            </li>
+            <li>
+              <a href="./templates/esp32_weights.ino">ESP32 weight reader</a>
+            </li>
+          </ul>
+          <a href="./llms.txt">Instructions for AI assistants</a>
+        </section>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="onnxSteps">
+      <h2 id="onnxSteps">How the ONNX browser demo works</h2>
+      <ol>
+        <li>
+          Extract the original model bytes from a TensorRGBA PNG and verify its
+          SHA-256 checksum.
+        </li>
+        <li>
+          Load the ONNX graph into ONNX Runtime Web using the selected WASM
+          (CPU) or WebGPU backend.
+        </li>
+        <li>
+          Run a model-specific input or a zero-filled smoke test, then inspect
+          the output tensor.
+        </li>
+      </ol>
+      <p class="note">
+        A zero-filled smoke test is not a prediction. Preprocessing,
+        tokenization, and output interpretation depend on the model.
+      </p>
+    </section>
+
+    <p class="note">
+      PNG packaging does not quantize or execute a model. A PNG can restore
+      arbitrary bytes, but running them requires a compatible runtime and code
+      for that model's architecture, inputs, and outputs. Browser hardware
+      limits cannot be guaranteed.
+    </p>
+  </body>
 </html>

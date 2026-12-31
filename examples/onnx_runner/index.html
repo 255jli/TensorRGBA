@@ -1,0 +1,851 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Opt-in browser inference for compatible ONNX models stored in TensorRGBA PNG containers."
+    />
+    <title>TensorRGBA ONNX Runner</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+        --border: #333;
+        --accent: #3b82f6;
+        --muted: #999;
+        --error: #f87171;
+        --success: #4ade80;
+      }
+
+      * { box-sizing: border-box; }
+
+      body {
+        max-width: 960px;
+        margin: 48px auto;
+        padding: 0 24px;
+        background: #0f0f0f;
+        color: #e0e0e0;
+      }
+
+      h1 {
+        font-size: 1.5rem;
+        line-height: 1.25;
+        margin: 0 0 8px;
+      }
+      h2 {
+        font-size: 1.1rem;
+        line-height: 1.3;
+        margin: 0 0 12px;
+      }
+
+      p,
+      .muted {
+        color: #aaa;
+      }
+
+      .panel {
+        margin: 12px 0;
+        padding: 16px;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: #1a1a1a;
+      }
+
+      .notice {
+        border-left: 3px solid var(--accent);
+        padding: 10px 12px;
+        border-radius: 0 6px 6px 0;
+        background: #111d2e;
+        color: #bfdbfe;
+      }
+
+      .panel.notice {
+        margin: 20px 0;
+        border-top: 0;
+        border-right: 0;
+        border-bottom: 0;
+      }
+
+      button,
+      select,
+      input,
+      textarea {
+        font: inherit;
+      }
+
+      button,
+      select,
+      input[type="file"],
+      textarea {
+        border: 1px solid #444;
+        border-radius: 6px;
+        padding: 8px 12px;
+        background: #222;
+        color: inherit;
+        font-size: 14px;
+      }
+
+      button {
+        background: #3b82f6;
+        border-color: #3b82f6;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      button:hover { background: #2563eb; border-color: #2563eb; }
+      button:focus-visible,
+      select:focus-visible,
+      input:focus-visible,
+      textarea:focus-visible {
+        outline: 2px solid #93c5fd;
+        outline-offset: 2px;
+      }
+
+      button:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin: 12px 0;
+      }
+
+      label {
+        display: block;
+        margin: 12px 0 6px;
+      }
+
+      .status {
+        min-height: 1.5em;
+        overflow-wrap: anywhere;
+      }
+
+      .error {
+        color: var(--error);
+      }
+
+      .success {
+        color: var(--success);
+      }
+
+      pre {
+        padding: 12px;
+        overflow: auto;
+        border: 1px solid #333;
+        border-radius: 6px;
+        background: #111;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+
+      .input-card {
+        margin: 12px 0;
+        padding: 12px;
+        border: 1px solid #333;
+        border-radius: 8px;
+        background: #161616;
+      }
+
+      .input-card textarea {
+        box-sizing: border-box;
+        width: 100%;
+        min-height: 70px;
+        margin-top: 6px;
+      }
+
+      @media (max-width: 700px) {
+        body {
+          margin: 32px auto;
+          padding: 0 16px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <h1>TensorRGBA ONNX Runner</h1>
+    <p>
+      Select a TensorRGBA PNG and run the ONNX model stored inside it. The
+      runner reads the model from the PNG in browser memory; it does not create
+      an intermediate file on disk. ONNX Runtime Web supports only compatible
+      graphs.
+    </p>
+
+    <section class="panel notice" aria-label="Safety notice">
+      Creating a runtime session allocates memory; running inference executes
+      the model graph. This page cannot know available GPU memory or guarantee
+      that a model will not make the browser tab unresponsive or run out of
+      memory. Use models you trust. Nothing runs until you explicitly click
+      the load or inference buttons.
+    </section>
+
+    <section class="panel">
+      <h2>Browser diagnostics</h2>
+      <pre id="diagnostics" aria-live="polite">
+Checking browser capabilities…</pre
+      >
+    </section>
+
+    <section class="panel">
+      <h2>1. Select the model PNG</h2>
+      <p>
+        Choose a TensorRGBA PNG containing one <code>.onnx</code> model. The
+        runner reads the ONNX bytes directly from the PNG into browser memory
+        and verifies SHA-256; it does not save a separate ONNX file. Limits:
+        PNG up to 75 MiB, model up to 50 MiB, decoded pixel data up to 64 MiB.
+        The model is not loaded into the runtime until you continue.
+      </p>
+      <input id="pngInput" type="file" accept="image/png,.png" />
+      <pre id="modelInfo" aria-live="polite">Select a TensorRGBA model PNG.</pre>
+    </section>
+
+    <section class="panel">
+      <h2>2. Load the model from the PNG</h2>
+      <p>
+        Choose WASM to run on the CPU or WebGPU to request GPU execution. After
+        you confirm, ONNX Runtime Web loads the verified model bytes already in
+        browser memory and creates a session. No manual unpacking is needed.
+        Some graphs or operators may not work with the selected runtime.
+      </p>
+      <label for="backend">ONNX Runtime Web backend</label>
+      <select id="backend">
+        <option value="wasm">WASM (CPU)</option>
+        <option value="webgpu">WebGPU (GPU preference)</option>
+      </select>
+      <p class="muted">
+        WebGPU availability does not report free VRAM or guarantee that every
+        ONNX operator is supported. WASM is a CPU backend, not GPU acceleration.
+        The requested provider is passed to ONNX Runtime, but provider
+        assignment and fallback behavior are runtime-specific; this page cannot
+        confirm that every operator ran on the selected hardware.
+      </p>
+      <div class="actions">
+        <button id="loadButton" disabled>Load model from PNG</button>
+      </div>
+      <p id="runtimeStatus" class="status" aria-live="polite">
+        Runtime is not loaded.
+      </p>
+    </section>
+
+    <section class="panel">
+      <h2>3. Test the model and inspect its output tensor</h2>
+      <p>
+        Enter input values in the format expected by your model, then run one
+        inference. If you leave values empty, the page uses zeros for a graph
+        smoke test only—not a meaningful prediction. The result shows each
+        output tensor's name, shape, data type, and first values.
+      </p>
+      <p class="notice">
+        Zero-filled inputs are only a graph smoke test, not meaningful model
+        input. Image normalization, tokenization, preprocessing, and
+        postprocessing are model-specific and are not inferred from ONNX.
+      </p>
+      <div id="inputs">
+        Load a compatible model to inspect its input tensors.
+      </div>
+      <div class="actions">
+        <button id="runButton" disabled>Run inference</button>
+        <button id="templateButton" disabled>Download template</button>
+      </div>
+      <pre id="output" aria-live="polite">No inference has been run.</pre>
+    </section>
+
+    <script src="../../packer/container.js"></script>
+    <script>
+      "use strict";
+
+      const ORT_VERSION = "1.31.1";
+      const ORT_CDN = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ORT_VERSION}`;
+      const MAX_PNG_BYTES = 75 * 1024 * 1024;
+      const MAX_MODEL_BYTES = 50 * 1024 * 1024;
+      const MAX_TENSOR_ELEMENTS = 4 * 1024 * 1024;
+      const MAX_TOTAL_ELEMENTS = 8 * 1024 * 1024;
+      const MAX_INPUT_JSON_CHARS = 1024 * 1024;
+      const diagnosticsEl = document.getElementById("diagnostics");
+      const pngInput = document.getElementById("pngInput");
+      const loadButton = document.getElementById("loadButton");
+      const runButton = document.getElementById("runButton");
+      const templateButton = document.getElementById("templateButton");
+      const backendSelect = document.getElementById("backend");
+      const modelInfo = document.getElementById("modelInfo");
+      const runtimeStatus = document.getElementById("runtimeStatus");
+      const inputsEl = document.getElementById("inputs");
+      const outputEl = document.getElementById("output");
+
+      let selectedPng = null;
+      let modelBytes = null;
+      let modelName = "";
+      let session = null;
+      let loadedBackend = null;
+      let tensorMetadata = [];
+      let inputControls = [];
+      let webgpuAvailable = false;
+      let selectionVersion = 0;
+
+      function setStatus(element, message, kind = "") {
+        element.textContent = message;
+        element.className = `status ${kind}`.trim();
+      }
+
+      async function inspectEnvironment() {
+        const lines = [
+          `WebAssembly: ${typeof WebAssembly === "object" ? "available" : "unavailable"}`,
+          `WebGPU API: ${navigator.gpu ? "available" : "unavailable"}`,
+          `Cross-origin isolated: ${self.crossOriginIsolated ? "yes" : "no"}`,
+          `WASM threading prerequisites: ${
+            self.crossOriginIsolated && typeof SharedArrayBuffer !== "undefined"
+              ? "available (runner uses one thread)"
+              : "not available (runner uses one thread)"
+          }`,
+          `Reported deviceMemory: ${
+            typeof navigator.deviceMemory === "number"
+              ? `approximately ${navigator.deviceMemory} GiB total device memory; not VRAM`
+              : "unavailable"
+          }`,
+        ];
+
+        if (navigator.gpu) {
+          try {
+            const adapter = await navigator.gpu.requestAdapter({
+              powerPreference: "low-power",
+            });
+            webgpuAvailable = Boolean(adapter);
+            lines.push(
+              `WebGPU adapter: ${
+                adapter
+                  ? `available; maxBufferSize=${adapter.limits.maxBufferSize} bytes`
+                  : "no adapter returned"
+              }`,
+              "Free GPU memory: not exposed by the browser",
+            );
+          } catch (error) {
+            lines.push(`WebGPU adapter check failed: ${error.message}`);
+          }
+        } else {
+          lines.push("Free GPU memory: not exposed by the browser");
+        }
+
+        const webgpuOption = backendSelect.querySelector(
+          'option[value="webgpu"]',
+        );
+        webgpuOption.disabled = !webgpuAvailable;
+        if (!webgpuAvailable && backendSelect.value === "webgpu") {
+          backendSelect.value = "wasm";
+        }
+        diagnosticsEl.textContent = lines.join("\n");
+      }
+
+      inspectEnvironment();
+
+      pngInput.addEventListener("change", async () => {
+        const requestVersion = ++selectionVersion;
+        const previousSession = session;
+        session = null;
+        if (previousSession) {
+          previousSession.release().catch((error) => {
+            if (requestVersion === selectionVersion) {
+              setStatus(
+                runtimeStatus,
+                `Could not release previous session: ${error.message}`,
+                "error",
+              );
+            }
+          });
+        }
+        selectedPng = pngInput.files[0] || null;
+        modelBytes = null;
+        loadButton.disabled = true;
+        runButton.disabled = true;
+        templateButton.disabled = true;
+        backendSelect.disabled = false;
+        inputsEl.textContent =
+          "Load a compatible model to inspect its input tensors.";
+        outputEl.textContent = "No inference has been run.";
+        tensorMetadata = [];
+        inputControls = [];
+        if (!selectedPng) {
+          modelInfo.textContent = "No model selected.";
+          setStatus(runtimeStatus, "Runtime is not loaded.");
+          return;
+        }
+        const currentPng = selectedPng;
+        modelInfo.textContent = `${currentPng.name} (${(currentPng.size / 1024 / 1024).toFixed(2)} MiB) — reading model from PNG and verifying…`;
+        if (currentPng.size > MAX_PNG_BYTES) {
+          const message = "PNG files over 75 MiB cannot be processed in the browser.";
+          modelInfo.textContent = message;
+          setStatus(runtimeStatus, message, "error");
+          return;
+        }
+        if (!window.TensorRGBAContainer) {
+          const message = "The TensorRGBA PNG decoder could not be loaded.";
+          modelInfo.textContent = message;
+          setStatus(runtimeStatus, message, "error");
+          return;
+        }
+        setStatus(runtimeStatus, "Reading model bytes from PNG and verifying SHA-256…");
+        try {
+          const restored = await window.TensorRGBAContainer.restore(
+            currentPng,
+            (rows, total) => {
+              if (requestVersion === selectionVersion) {
+                setStatus(runtimeStatus, `Decoding PNG rows ${rows}/${total}…`);
+              }
+            },
+          );
+          if (requestVersion !== selectionVersion) return;
+          if (!restored.name.toLowerCase().endsWith(".onnx")) {
+            throw new Error(
+              `This PNG contains '${restored.name}', not an ONNX model. The runner needs a TensorRGBA PNG packed from a single .onnx file.`,
+            );
+          }
+          if (restored.bytes.byteLength > MAX_MODEL_BYTES) {
+            throw new Error("Restored ONNX models over 50 MiB are not supported.");
+          }
+          modelBytes = restored.bytes;
+          modelName = restored.name;
+          modelInfo.textContent = [
+            `Model in PNG: ${modelName}`,
+            `Model size in memory: ${modelBytes.byteLength.toLocaleString()} bytes`,
+            `SHA-256 verified: ${restored.digest}`,
+            "Read from the selected PNG in memory; no ONNX file was written to disk.",
+            "Model bytes remain in your browser and are not sent to a server.",
+          ].join("\n");
+          loadButton.disabled = false;
+          setStatus(
+            runtimeStatus,
+            "Model verified in memory. Runtime session has not been created.",
+          );
+        } catch (error) {
+          if (requestVersion !== selectionVersion) return;
+          modelBytes = null;
+          modelInfo.textContent = error.message;
+          setStatus(runtimeStatus, error.message, "error");
+        }
+      });
+
+      function loadRuntime(backend) {
+        if (window.ort) {
+          if (loadedBackend !== backend) {
+            throw new Error(
+              "The other runtime build is already loaded. Reload the page to choose another backend.",
+            );
+          }
+          return Promise.resolve(window.ort);
+        }
+        return new Promise((resolve, reject) => {
+          const script = document.createElement("script");
+          const bundle =
+            backend === "webgpu" ? "ort.webgpu.min.js" : "ort.min.js";
+          script.src = `${ORT_CDN}/dist/${bundle}`;
+          script.crossOrigin = "anonymous";
+          script.onload = () => {
+            if (!window.ort) {
+              reject(new Error("ONNX Runtime script loaded without its API."));
+              return;
+            }
+            loadedBackend = backend;
+            window.ort.env.wasm.wasmPaths = `${ORT_CDN}/dist/`;
+            window.ort.env.wasm.numThreads = 1;
+            resolve(window.ort);
+          };
+          script.onerror = () => {
+            reject(
+              new Error(
+                `Could not load ONNX Runtime Web ${ORT_VERSION} from jsDelivr.`,
+              ),
+            );
+          };
+          document.head.appendChild(script);
+        });
+      }
+
+      loadButton.addEventListener("click", async () => {
+        if (!modelBytes) return;
+        const backend = backendSelect.value;
+        if (backend === "webgpu" && (!webgpuAvailable || !navigator.gpu)) {
+          setStatus(
+            runtimeStatus,
+            "WebGPU is not available in this browser.",
+            "error",
+          );
+          return;
+        }
+        if (
+          !confirm(
+            `Create a session for the ONNX model from the selected PNG using ${backend.toUpperCase()}? Model graph execution may consume substantial memory. The browser cannot guarantee available RAM or VRAM.`,
+          )
+        ) {
+          return;
+        }
+        loadButton.disabled = true;
+        setStatus(runtimeStatus, `Loading ONNX Runtime Web (${backend})…`);
+        let candidateSession = null;
+        try {
+          const ort = await loadRuntime(backend);
+          setStatus(runtimeStatus, "Creating inference session…");
+          candidateSession = await ort.InferenceSession.create(modelBytes, {
+            executionProviders: [backend],
+          });
+          const nonTensorInput = candidateSession.inputMetadata.find(
+            (metadata) => !metadata.isTensor,
+          );
+          if (nonTensorInput) {
+            throw new Error(
+              `Input '${nonTensorInput.name}' is not a tensor; use model-specific input code.`,
+            );
+          }
+          tensorMetadata = candidateSession.inputMetadata;
+          renderInputs(ort);
+          session = candidateSession;
+          candidateSession = null;
+          backendSelect.disabled = true;
+          runButton.disabled = false;
+          templateButton.disabled = false;
+          setStatus(
+            runtimeStatus,
+            `Session ready with ${backend.toUpperCase()} requested. Unsupported operators may fail or use runtime-specific fallback.`,
+            "success",
+          );
+          outputEl.textContent = [
+            `Inputs: ${JSON.stringify(session.inputNames)}`,
+            `Outputs: ${JSON.stringify(session.outputNames)}`,
+            "Check tensor shapes and provide values before running.",
+          ].join("\n");
+        } catch (error) {
+          if (candidateSession) {
+            try {
+              await candidateSession.release();
+            } catch (releaseError) {
+              error = new Error(
+                `${error.message}; failed to release session: ${releaseError.message}`,
+              );
+            }
+          }
+          session = null;
+          setStatus(runtimeStatus, error.message, "error");
+          loadButton.disabled = false;
+        }
+      });
+
+      function renderInputs(ort) {
+        inputsEl.replaceChildren();
+        inputControls = [];
+        for (const metadata of tensorMetadata) {
+          const card = document.createElement("fieldset");
+          card.className = "input-card";
+          const legend = document.createElement("legend");
+          legend.textContent = `${metadata.name} · ${metadata.type} · ${JSON.stringify(metadata.shape)}`;
+          card.appendChild(legend);
+
+          const shapeLabel = document.createElement("label");
+          shapeLabel.textContent = "Tensor dimensions (JSON array)";
+          const shapeInput = document.createElement("input");
+          shapeInput.type = "text";
+          shapeInput.value = JSON.stringify(
+            metadata.shape.map((dimension) =>
+              Number.isInteger(dimension) && dimension > 0 ? dimension : 1,
+            ),
+          );
+          shapeInput.setAttribute("aria-label", `${metadata.name} dimensions`);
+          shapeLabel.appendChild(shapeInput);
+          card.appendChild(shapeLabel);
+
+          const valuesLabel = document.createElement("label");
+          valuesLabel.textContent =
+            "Values as a flat JSON array (leave empty for a zero-fill smoke test)";
+          const valuesInput = document.createElement("textarea");
+          valuesInput.placeholder = "Example: [0.1, 0.2, 0.3]";
+          valuesInput.setAttribute(
+            "aria-label",
+            `${metadata.name} tensor values`,
+          );
+          valuesLabel.appendChild(valuesInput);
+          card.appendChild(valuesLabel);
+          inputsEl.appendChild(card);
+          inputControls.push({ metadata, shapeInput, valuesInput, ort });
+        }
+      }
+
+      function tensorElementCount(dimensions) {
+        let count = 1;
+        for (const dimension of dimensions) {
+          if (!Number.isSafeInteger(dimension) || dimension <= 0) {
+            throw new Error(
+              "Every input dimension must be a positive integer.",
+            );
+          }
+          count *= dimension;
+          if (!Number.isSafeInteger(count) || count > MAX_TENSOR_ELEMENTS) {
+            throw new Error(
+              `An input tensor exceeds the ${MAX_TENSOR_ELEMENTS.toLocaleString()} element safety limit.`,
+            );
+          }
+        }
+        return count;
+      }
+
+      function createTensor(ort, metadata, dimensions, text) {
+        const count = tensorElementCount(dimensions);
+        let values = [];
+        if (text.trim()) {
+          if (text.length > MAX_INPUT_JSON_CHARS) {
+            throw new Error("Input JSON text is limited to 1 MiB per tensor.");
+          }
+          values = JSON.parse(text);
+          if (!Array.isArray(values)) {
+            throw new Error(`Input '${metadata.name}' must be a JSON array.`);
+          }
+          values = values.flat(Infinity);
+          if (values.length !== count) {
+            throw new Error(
+              `Input '${metadata.name}' needs exactly ${count} values; got ${values.length}.`,
+            );
+          }
+        }
+        const type = metadata.type;
+        if (type === "string") {
+          throw new Error(
+            "String tensor initialization needs model-specific code.",
+          );
+        }
+        const constructors = {
+          float32: Float32Array,
+          float64: Float64Array,
+          int8: Int8Array,
+          uint8: Uint8Array,
+          int16: Int16Array,
+          uint16: Uint16Array,
+          int32: Int32Array,
+          uint32: Uint32Array,
+          int64: BigInt64Array,
+          uint64: BigUint64Array,
+          bool: Uint8Array,
+          float16: Uint16Array,
+        };
+        const TypedArray = constructors[type];
+        if (!TypedArray) {
+          throw new Error(
+            `Input type '${type}' is not supported by this generic input form. Use a model-specific template.`,
+          );
+        }
+        const integerRanges = {
+          int8: [-128, 127],
+          uint8: [0, 255],
+          int16: [-32768, 32767],
+          uint16: [0, 65535],
+          int32: [-2147483648, 2147483647],
+          uint32: [0, 4294967295],
+          float16: [0, 65535],
+        };
+        let source = values;
+        if (type === "int64" || type === "uint64") {
+          const min = type === "int64" ? -(2n ** 63n) : 0n;
+          const max = type === "int64" ? 2n ** 63n - 1n : 2n ** 64n - 1n;
+          source = source.map((value) => {
+            if (
+              typeof value !== "string" &&
+              (typeof value !== "number" || !Number.isSafeInteger(value))
+            ) {
+              throw new Error(
+                `Input '${metadata.name}' must use integer strings for exact ${type} values.`,
+              );
+            }
+            if (typeof value === "string" && !/^-?\d+$/.test(value)) {
+              throw new Error(
+                `Input '${metadata.name}' contains an invalid ${type} value.`,
+              );
+            }
+            const integer = BigInt(value);
+            if (integer < min || integer > max) {
+              throw new Error(
+                `Input '${metadata.name}' contains an out-of-range ${type} value.`,
+              );
+            }
+            return integer;
+          });
+        } else if (type === "bool") {
+          source = source.map((value) => {
+            if (
+              value !== true &&
+              value !== false &&
+              value !== 0 &&
+              value !== 1
+            ) {
+              throw new Error(
+                `Input '${metadata.name}' boolean values must be true, false, 0, or 1.`,
+              );
+            }
+            return value ? 1 : 0;
+          });
+        } else if (Object.hasOwn(integerRanges, type)) {
+          const [min, max] = integerRanges[type];
+          source = source.map((value) => {
+            if (!Number.isSafeInteger(value) || value < min || value > max) {
+              throw new Error(
+                `Input '${metadata.name}' contains an invalid ${type} value.`,
+              );
+            }
+            return value;
+          });
+        } else if (source.some((value) => !Number.isFinite(value))) {
+          throw new Error(
+            `Input '${metadata.name}' values must be finite numbers.`,
+          );
+        }
+        const tensorData = new TypedArray(count);
+        if (source.length) tensorData.set(source);
+        return new ort.Tensor(type, tensorData, dimensions);
+      }
+
+      runButton.addEventListener("click", async () => {
+        if (!session) return;
+        let totalElements = 0;
+        try {
+          const preparedInputs = inputControls.map(
+            ({ metadata, shapeInput, valuesInput, ort }) => {
+              const dimensions = JSON.parse(shapeInput.value);
+              if (!Array.isArray(dimensions)) {
+                throw new Error(
+                  `Dimensions for '${metadata.name}' must be an array.`,
+                );
+              }
+              totalElements += tensorElementCount(dimensions);
+              if (totalElements > MAX_TOTAL_ELEMENTS) {
+                throw new Error(
+                  "The combined input tensors exceed the safety limit.",
+                );
+              }
+              return { metadata, dimensions, text: valuesInput.value, ort };
+            },
+          );
+          if (
+            !confirm(
+              `Allocate ${totalElements.toLocaleString()} input elements and run this model once? Output and intermediate memory use can be larger than the inputs.`,
+            )
+          ) {
+            return;
+          }
+          const feeds = {};
+          for (const { metadata, dimensions, text, ort } of preparedInputs) {
+            feeds[metadata.name] = createTensor(
+              ort,
+              metadata,
+              dimensions,
+              text,
+            );
+          }
+          runButton.disabled = true;
+          outputEl.textContent = "Running inference…";
+          const startedAt = performance.now();
+          const results = await session.run(feeds);
+          const report = session.outputNames.map((name) => {
+            const tensor = results[name];
+            const preview = Array.from(tensor.data.slice(0, 8)).map((value) =>
+              String(value),
+            );
+            return `${name}: shape=${JSON.stringify(tensor.dims)}, type=${tensor.type}, first values=[${preview.join(", ")}]`;
+          });
+          outputEl.textContent = [
+            `Completed in ${(performance.now() - startedAt).toFixed(1)} ms.`,
+            ...report,
+          ].join("\n");
+        } catch (error) {
+          outputEl.textContent = error.message;
+          outputEl.className = "error";
+        } finally {
+          runButton.disabled = !session;
+        }
+      });
+
+      function makeStandaloneTemplate() {
+        const profile = tensorMetadata.map(({ name, type, shape }) => ({
+          name,
+          type,
+          shape,
+        }));
+        const safeProfile = JSON.stringify(profile).replace(/</g, "\\u003c");
+        const backend = backendSelect.value;
+        const bundle =
+          backend === "webgpu" ? "ort.webgpu.min.js" : "ort.min.js";
+        return `<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${modelName.replace(/[<>&"]/g, "")} · ONNX smoke test</title>
+<h1>Model-specific ONNX template</h1>
+<p>Prepared for ${backend.toUpperCase()} and the verified model profile below. This standalone template does not include model bytes, read TensorRGBA PNGs, or provide preprocessing. Select the original .onnx file. The runtime controls operator placement and fallback behavior.</p>
+<pre id="profile"></pre>
+<input id="model" type="file" accept=".onnx">
+<button id="run">Load and run zero-input smoke test</button>
+<pre id="result">No model loaded. Zero-input output is not a meaningful task prediction.</pre>
+<script src="${ORT_CDN}/dist/${bundle}"><\/script>
+<script>
+const MODEL_PROFILE = ${safeProfile};
+const BACKEND = ${JSON.stringify(backend)};
+const ORT_CDN = ${JSON.stringify(ORT_CDN)};
+document.getElementById("profile").textContent = JSON.stringify(MODEL_PROFILE, null, 2);
+document.getElementById("run").onclick = async () => {
+  const file = document.getElementById("model").files[0];
+  if (!file) return;
+  const out = document.getElementById("result");
+  if (file.size > 52428800) {
+    out.textContent = "The template limit is 50 MiB.";
+    return;
+  }
+  if (!confirm("Load and execute this ONNX graph? Memory use cannot be predicted safely.")) return;
+  let session;
+  try {
+    ort.env.wasm.wasmPaths = ORT_CDN + "/dist/";
+    ort.env.wasm.numThreads = 1;
+    const model = await file.arrayBuffer();
+    session = await ort.InferenceSession.create(model, { executionProviders: [BACKEND] });
+    const feeds = {};
+    let totalElements = 0;
+    for (const input of session.inputMetadata) {
+      if (!input.isTensor || input.type !== "float32") {
+        throw new Error("Add model-specific input handling for " + input.name + " (" + input.type + ").");
+      }
+      const dims = input.shape.map(d => Number.isInteger(d) && d > 0 ? d : 1);
+      const count = dims.reduce((a, b) => a * b, 1);
+      if (!Number.isSafeInteger(count) || count > 4194304) throw new Error("Input exceeds the template safety limit.");
+      totalElements += count;
+      if (totalElements > 8388608) throw new Error("Combined inputs exceed the template safety limit.");
+      feeds[input.name] = new ort.Tensor("float32", new Float32Array(count), dims);
+    }
+    const results = await session.run(feeds);
+    out.textContent = session.outputNames.map(name => name + ": " + JSON.stringify(results[name].dims)).join("\\n");
+  } catch (error) {
+    out.textContent = error.message;
+  } finally {
+    if (session) {
+      try {
+        await session.release();
+      } catch (error) {
+        out.textContent += "\\nSession release failed: " + error.message;
+      }
+    }
+  }
+};
+<\/script>
+</html>`;
+      }
+
+      templateButton.addEventListener("click", () => {
+        if (!session) return;
+        const blob = new Blob([makeStandaloneTemplate()], {
+          type: "text/html;charset=utf-8",
+        });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `${modelName.replace(/[^a-zA-Z0-9._-]/g, "_")}.html`;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      });
+    </script>
+  </body>
+</html>

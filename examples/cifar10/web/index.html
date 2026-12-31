@@ -43,7 +43,7 @@
 <body>
   <a class="back" href="../../../">← All demos</a>
   <h1>TensorRGBA CIFAR-10</h1>
-  <p id="modelDescription">Loading default model...</p>
+  <p id="modelDescription">Loading the default model...</p>
 
   <div class="controls">
     <input type="file" id="modelFile" accept="image/png">
@@ -55,7 +55,7 @@
   </div>
 
   <canvas id="output" width="32" height="32"></canvas>
-  <div class="status" id="status">Loading default model...</div>
+  <div class="status" id="status">Loading the default model...</div>
 
   <script src="png_decoder.js"></script>
   <script src="load_model.js"></script>
@@ -73,12 +73,17 @@
       "Airplane", "Automobile", "Bird", "Cat", "Deer",
       "Dog", "Frog", "Horse", "Ship", "Truck",
     ];
+    let modelLoadVersion = 0;
 
     async function applyModel(source) {
+      const requestVersion = ++modelLoadVersion;
+      generator = null;
+      generateBtn.disabled = true;
       statusEl.textContent = "Loading model...";
       statusEl.classList.remove("error");
       try {
         const { header, weights } = await loadModelFromPNG(source);
+        if (requestVersion !== modelLoadVersion) return;
         noiseDim = header.noiseDim;
         numClasses = header.numClasses || 10;
         let modelClassNames;
@@ -114,6 +119,7 @@
           `${architectureName} · ${outputType}`;
         statusEl.textContent = `Model loaded (${modeName}) · ${header.totalParams.toLocaleString()} values`;
       } catch (err) {
+        if (requestVersion !== modelLoadVersion) return;
         statusEl.textContent = err.message;
         statusEl.classList.add("error");
         generateBtn.disabled = true;
