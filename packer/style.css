@@ -81,6 +81,9 @@
         color: var(--muted);
         overflow-wrap: anywhere;
       }
+      .filename-label + .dropzone {
+        margin-top: 14px;
+      }
       .filename-label {
         display: block;
         margin-top: 14px;
