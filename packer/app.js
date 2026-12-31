@@ -6,6 +6,7 @@
 
       const elements = {
         packDrop: document.getElementById("packDrop"),
+        layoutSelect: document.getElementById("layoutSelect"),
         packInput: document.getElementById("packInput"),
         packFile: document.getElementById("packFile"),
         packButton: document.getElementById("packButton"),
@@ -251,6 +252,7 @@
         try {
           const packed = await window.TensorRGBAEncoder.packFile(
             selectedFile,
+            elements.layoutSelect.value,
             (message) => setStatus(message),
           );
           packedBlob = packed.blob;

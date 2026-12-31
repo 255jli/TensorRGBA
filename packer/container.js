@@ -184,9 +184,15 @@
     if (!sawIend || offset !== png.length || !metadata || !sawIdat) {
       throw new Error("Incomplete TensorRGBA PNG.");
     }
+    const version = metadata.version;
+    const order =
+      version === 1 && metadata.order === undefined
+        ? "morton"
+        : metadata.order;
     if (
-      metadata.version !== 1 ||
-      metadata.order !== "morton" ||
+      ![1, 2].includes(version) ||
+      !["morton", "row"].includes(order) ||
+      (version === 1 && order !== "morton") ||
       metadata.side !== width ||
       !Number.isSafeInteger(metadata.size) ||
       metadata.size < 0 ||
@@ -196,6 +202,7 @@
     ) {
       throw new Error("Invalid or unsupported trGB metadata.");
     }
+    metadata.order = order;
 
     return { width, height, metadata, idatChunks };
   }
@@ -232,7 +239,11 @@
           const scanline = combined.subarray(position, position + rowBytes + 1);
           const row = unfilterRow(scanline, previous);
           for (let x = 0; x < width; x++) {
-            const destination = mortonIndex(x, rowNumber) * 4;
+            const pixelIndex =
+              metadata.order === "row"
+                ? rowNumber * width + x
+                : mortonIndex(x, rowNumber);
+            const destination = pixelIndex * 4;
             if (destination < metadata.size) {
               const count = Math.min(4, metadata.size - destination);
               restored.set(row.subarray(x * 4, x * 4 + count), destination);

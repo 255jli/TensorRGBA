@@ -84,7 +84,54 @@
     return side;
   }
 
-  async function packFile(file, onProgress = () => {}) {
+  function filterRow(row, previous) {
+    let bestScore = Infinity;
+    let bestRow = null;
+    for (let filter = 0; filter <= 4; filter++) {
+      const filtered = new Uint8Array(row.length + 1);
+      filtered[0] = filter;
+      let score = 0;
+      for (let index = 0; index < row.length; index++) {
+        const left = index >= 4 ? row[index - 4] : 0;
+        const above = previous ? previous[index] : 0;
+        const upperLeft = previous && index >= 4 ? previous[index - 4] : 0;
+        let predictor = 0;
+        if (filter === 1) {
+          predictor = left;
+        } else if (filter === 2) {
+          predictor = above;
+        } else if (filter === 3) {
+          predictor = Math.floor((left + above) / 2);
+        } else if (filter === 4) {
+          predictor = paeth(left, above, upperLeft);
+        }
+        const residual = (row[index] - predictor) & 0xff;
+        filtered[index + 1] = residual;
+        score += Math.abs(residual < 128 ? residual : residual - 256);
+      }
+      if (score < bestScore) {
+        bestScore = score;
+        bestRow = filtered;
+      }
+    }
+    return bestRow;
+  }
+
+  function paeth(left, above, upperLeft) {
+    const estimate = left + above - upperLeft;
+    const leftDistance = Math.abs(estimate - left);
+    const aboveDistance = Math.abs(estimate - above);
+    const upperLeftDistance = Math.abs(estimate - upperLeft);
+    if (leftDistance <= aboveDistance && leftDistance <= upperLeftDistance) {
+      return left;
+    }
+    return aboveDistance <= upperLeftDistance ? above : upperLeft;
+  }
+
+  async function packFile(file, order = "morton", onProgress = () => {}) {
+    if (order !== "morton" && order !== "row") {
+      throw new Error("Order must be 'morton' or 'row'.");
+    }
     if (file.size > MAX_FILE_BYTES) {
       throw new Error("The browser packer limit is 50 MiB.");
     }
@@ -96,12 +143,12 @@
     const sha256 = await sha256Hex(bytes);
     const metadata = new TextEncoder().encode(
       JSON.stringify({
-        version: 1,
+        version: 2,
         name: file.name,
         size: bytes.length,
         side,
         sha256,
-        order: "morton",
+        order,
       }),
     );
     const ihdr = new Uint8Array(13);
@@ -124,25 +171,23 @@
       }
     })();
 
+    let previous = null;
     try {
       const rowBytes = side * 4;
       for (let y = 0; y < side; y++) {
-        const scanline = new Uint8Array(rowBytes + 1);
-        scanline[0] = 1;
+        const row = new Uint8Array(rowBytes);
         for (let x = 0; x < side; x++) {
-          const sourceOffset = mortonIndex(x, y) * 4;
+          const pixelIndex = order === "row" ? y * side + x : mortonIndex(x, y);
+          const sourceOffset = pixelIndex * 4;
           if (sourceOffset >= bytes.length) continue;
           const count = Math.min(4, bytes.length - sourceOffset);
           for (let byte = 0; byte < count; byte++) {
-            scanline[1 + x * 4 + byte] = bytes[sourceOffset + byte];
+            row[x * 4 + byte] = bytes[sourceOffset + byte];
           }
         }
-        for (let index = rowBytes - 1; index >= 0; index--) {
-          const current = index + 1;
-          const left = index >= 4 ? scanline[current - 4] : 0;
-          scanline[current] = (scanline[current] - left) & 0xff;
-        }
+        const scanline = filterRow(row, previous);
         await writer.write(scanline);
+        previous = row;
         if (y % 32 === 0) {
           onProgress(`Encoding PNG rows ${y + 1}/${side}…`);
           await yieldToBrowser();

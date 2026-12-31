@@ -25,6 +25,13 @@
       <section class="tool-card" aria-labelledby="packHeading">
         <h2 id="packHeading">1. Pack a file</h2>
         <p class="card-description">Convert a file into a TensorRGBA PNG without changing its bytes.</p>
+        <label class="filename-label" for="layoutSelect">
+          Pixel layout
+          <select id="layoutSelect">
+            <option value="morton">Morton (Z-order)</option>
+            <option value="row">Row-major</option>
+          </select>
+        </label>
         <div
           class="dropzone"
           id="packDrop"
@@ -111,10 +118,11 @@
     <details class="technical-details">
       <summary>Container format and technical limits</summary>
       <p>
-        The custom <code>trGB</code> PNG chunk stores metadata: the original
-        filename, byte length, Morton order, and SHA-256. The actual file bytes
-        are stored in the PNG's RGBA pixel data. PNG DEFLATE compresses those
-        pixels; Morton ordering alone does not compress data.
+        The <code>trGB</code> v2 PNG chunk stores the original filename, byte
+        length, selected pixel layout, and SHA-256. New files can use Morton
+        (Z-order) or row-major layout; readers remain compatible with v1 Morton
+        files. PNG filtering and DEFLATE compress the RGBA pixel data; the
+        layout itself does not compress data.
       </p>
       <p>
         The 50 MiB browser file cap is a conservative policy, not a measured

@@ -14,7 +14,7 @@ from pathlib import Path
 
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
 CHUNK_SIZE = 64 * 1024
 MAX_SIDE = 16_384
 MAX_METADATA_SIZE = 1024 * 1024
@@ -60,9 +60,45 @@ def _write_idat(output, compressor, data):
         output.write(_chunk(b"IDAT", compressed[offset : offset + CHUNK_SIZE]))
 
 
-def pack_file(input_path, output_path):
+def _filter_row(row, previous, bytes_per_pixel=4):
+    best_score = None
+    best_row = None
+    for filter_type in range(5):
+        filtered = bytearray(len(row) + 1)
+        filtered[0] = filter_type
+        score = 0
+        for index, value in enumerate(row):
+            left = row[index - bytes_per_pixel] if index >= bytes_per_pixel else 0
+            above = previous[index] if previous is not None else 0
+            upper_left = (
+                previous[index - bytes_per_pixel]
+                if previous is not None and index >= bytes_per_pixel
+                else 0
+            )
+            if filter_type == 1:
+                predictor = left
+            elif filter_type == 2:
+                predictor = above
+            elif filter_type == 3:
+                predictor = (left + above) // 2
+            elif filter_type == 4:
+                predictor = _paeth(left, above, upper_left)
+            else:
+                predictor = 0
+            residual = (value - predictor) & 0xFF
+            filtered[index + 1] = residual
+            score += abs(residual if residual < 128 else residual - 256)
+        if best_score is None or score < best_score:
+            best_score = score
+            best_row = filtered
+    return best_row
+
+
+def pack_file(input_path, output_path, order="morton"):
     input_path = Path(input_path)
     output_path = Path(output_path)
+    if order not in ("morton", "row"):
+        raise ValueError("Order must be 'morton' or 'row'")
     if input_path.resolve() == output_path.resolve():
         raise ValueError("Input and output paths must be different")
 
@@ -79,7 +115,7 @@ def pack_file(input_path, output_path):
             "size": size,
             "side": side,
             "sha256": digest.hexdigest(),
-            "order": "morton",
+            "order": order,
         },
         ensure_ascii=False,
         separators=(",", ":"),
@@ -98,22 +134,25 @@ def pack_file(input_path, output_path):
                 output.write(_chunk(b"IHDR", ihdr))
                 output.write(_chunk(b"trGB", metadata))
                 compressor = zlib.compressobj()
+                previous = None
                 for y in range(side):
                     row = bytearray(side * 4)
                     for x in range(side):
-                        source_offset = morton_index(x, y) * 4
+                        pixel_index = (
+                            y * side + x
+                            if order == "row"
+                            else morton_index(x, y)
+                        )
+                        source_offset = pixel_index * 4
                         if source_offset < size:
                             count = min(4, size - source_offset)
                             row[x * 4 : x * 4 + count] = mapped[
                                 source_offset : source_offset + count
                             ]
 
-                    filtered = bytearray(len(row) + 1)
-                    filtered[0] = 1
-                    for index, value in enumerate(row):
-                        left = row[index - 4] if index >= 4 else 0
-                        filtered[index + 1] = (value - left) & 0xFF
+                    filtered = _filter_row(row, previous)
                     _write_idat(output, compressor, filtered)
+                    previous = row
                 compressed = compressor.flush()
                 for offset in range(0, len(compressed), CHUNK_SIZE):
                     output.write(_chunk(b"IDAT", compressed[offset : offset + CHUNK_SIZE]))
@@ -199,7 +238,12 @@ def unpack_file(input_path, output_path):
                     del pending[: row_bytes + 1]
                     row = _unfilter(scanline, previous, 4)
                     for x in range(width):
-                        destination = morton_index(x, row_number) * 4
+                        pixel_index = (
+                            row_number * width + x
+                            if metadata["order"] == "row"
+                            else morton_index(x, row_number)
+                        )
+                        destination = pixel_index * 4
                         if destination < metadata["size"]:
                             count = min(4, metadata["size"] - destination)
                             restored[destination : destination + count] = row[
@@ -294,12 +338,19 @@ def unpack_file(input_path, output_path):
                         metadata = json.loads(payload.decode("utf-8"))
                     except (UnicodeDecodeError, json.JSONDecodeError) as error:
                         raise FormatError("Invalid trGB metadata") from error
+                    version = metadata.get("version") if isinstance(metadata, dict) else None
+                    order = (
+                        metadata.get("order", "morton")
+                        if version == 1 and isinstance(metadata, dict)
+                        else metadata.get("order") if isinstance(metadata, dict) else None
+                    )
                     if (
                         not isinstance(metadata, dict)
                         or not isinstance(metadata.get("version"), int)
                         or isinstance(metadata.get("version"), bool)
-                        or metadata.get("version") != FORMAT_VERSION
-                        or metadata.get("order") != "morton"
+                        or version not in (1, FORMAT_VERSION)
+                        or order not in ("morton", "row")
+                        or (version == 1 and order != "morton")
                         or width is None
                         or not isinstance(metadata.get("side"), int)
                         or isinstance(metadata.get("side"), bool)
@@ -314,6 +365,7 @@ def unpack_file(input_path, output_path):
                         or any(char not in "0123456789abcdef" for char in metadata["sha256"])
                     ):
                         raise FormatError("Invalid TensorRGBA metadata fields")
+                    metadata["order"] = order
                     output_file = tempfile.NamedTemporaryFile(
                         mode="w+b", dir=output_path.parent, delete=False
                     )
@@ -368,6 +420,12 @@ def main(argv=None):
     pack_parser = subparsers.add_parser("pack", help="pack any file into a PNG")
     pack_parser.add_argument("input", type=Path)
     pack_parser.add_argument("output", type=Path)
+    pack_parser.add_argument(
+        "--order",
+        choices=("morton", "row"),
+        default="morton",
+        help="pixel byte layout (default: morton)",
+    )
     unpack_parser = subparsers.add_parser("unpack", help="restore a file from a PNG")
     unpack_parser.add_argument("input", type=Path)
     unpack_parser.add_argument("output", type=Path)
@@ -375,7 +433,7 @@ def main(argv=None):
 
     try:
         if args.command == "pack":
-            source_sha256 = pack_file(args.input, args.output)
+            source_sha256 = pack_file(args.input, args.output, args.order)
             print(f"Packed {args.input} -> {args.output}")
             print(f"Source SHA-256: {source_sha256}")
         else:
