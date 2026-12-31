@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Pack and restore arbitrary files in a lossless TensorRGBA PNG container."
+    />
+    <title>TensorRGBA File Packer</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <h1>TensorRGBA File Packer</h1>
+    <p class="intro">
+      Store any file in a lossless PNG container, restore the original bytes,
+      and verify integrity with SHA-256. Packing does not run or modify a model.
+    </p>
+    <p class="notice">
+      Files are processed locally in your browser. The browser UI supports
+      files up to 50 MiB; use the Python CLI for larger inputs.
+    </p>
+
+    <main>
+      <section class="tool-card" aria-labelledby="packHeading">
+        <h2 id="packHeading">1. Pack a file</h2>
+        <p class="card-description">Convert a file into a TensorRGBA PNG without changing its bytes.</p>
+        <div
+          class="dropzone"
+          id="packDrop"
+          tabindex="0"
+          role="button"
+          aria-controls="packInput"
+        >
+          Drop a file or choose one
+          <small>Maximum size: 50 MiB · warning from 20 MiB</small>
+          <input type="file" id="packInput" />
+        </div>
+        <p id="packFile" class="selected-file" aria-live="polite">No file selected.</p>
+        <label class="filename-label" for="pngDownloadName">
+          PNG download filename
+          <input
+            id="pngDownloadName"
+            type="text"
+            aria-label="Filename for the packed PNG"
+            placeholder="Filename for the packed PNG"
+            disabled
+          />
+        </label>
+        <div class="actions">
+          <button id="packButton" disabled>Pack to PNG</button>
+          <button class="secondary-button" id="downloadPngButton" disabled>Download PNG</button>
+        </div>
+        <p id="packedDetails" class="file-details" aria-live="polite">No PNG created yet.</p>
+      </section>
+
+      <section class="tool-card" aria-labelledby="unpackHeading">
+        <h2 id="unpackHeading">2. Restore a file</h2>
+        <p class="card-description">Extract original bytes from a TensorRGBA PNG and verify its SHA-256.</p>
+        <div
+          class="dropzone"
+          id="unpackDrop"
+          tabindex="0"
+          role="button"
+          aria-controls="unpackInput"
+        >
+          Drop a TensorRGBA PNG or choose one
+          <small>Maximum PNG size: 75 MiB · decoded pixels: 64 MiB</small>
+          <input type="file" id="unpackInput" accept="image/png,.png" />
+        </div>
+        <p id="unpackFile" class="selected-file" aria-live="polite">No file selected.</p>
+        <label class="filename-label" for="restoredDownloadName">
+          Restored filename
+          <input
+            id="restoredDownloadName"
+            type="text"
+            aria-label="Filename for the restored file"
+            disabled
+          />
+        </label>
+        <div class="actions">
+          <button id="unpackButton" disabled>Verify &amp; restore</button>
+          <button class="secondary-button" id="downloadFileButton" disabled>Download file</button>
+        </div>
+        <p id="restoreDetails" class="file-details" aria-live="polite">No file restored yet.</p>
+      </section>
+    </main>
+
+    <p id="status" class="status" aria-live="polite">Choose a file to pack or a TensorRGBA PNG to restore.</p>
+
+    <section class="result-panel" aria-labelledby="hashHeading">
+      <h2 id="hashHeading">SHA-256 results</h2>
+      <p class="section-intro">Compare the source and restored values to confirm the round trip.</p>
+      <div class="hash-entry" id="sourceHashEntry" hidden>
+        <div class="hash-meta">
+          <span class="hash-filename" id="sourceHashName"></span>
+          <button class="copy-link" id="copySourceHash" type="button">Copy</button>
+        </div>
+        <code class="hash-value" id="sourceHashValue"></code>
+      </div>
+      <div class="hash-entry" id="restoredHashEntry" hidden>
+        <div class="hash-meta">
+          <span class="hash-filename" id="restoredHashName"></span>
+          <button class="copy-link" id="copyRestoredHash" type="button">Copy</button>
+        </div>
+        <code class="hash-value" id="restoredHashValue"></code>
+      </div>
+      <p class="hash-placeholder" id="hashPlaceholder">Hashes appear here after packing or restoring a file.</p>
+    </section>
+
+    <details class="technical-details">
+      <summary>Container format and technical limits</summary>
+      <p>
+        The custom <code>trGB</code> PNG chunk stores metadata: the original
+        filename, byte length, Morton order, and SHA-256. The actual file bytes
+        are stored in the PNG's RGBA pixel data. PNG DEFLATE compresses those
+        pixels; Morton ordering alone does not compress data.
+      </p>
+      <p>
+        The 50 MiB browser file cap is a conservative policy, not a measured
+        memory guarantee. A file of this size can map to a 4096 × 4096 RGBA
+        image (64 MiB decoded pixels); source, PNG, decoded data, and temporary
+        buffers may overlap in memory. The browser also limits PNG inputs to
+        75 MiB and decoded pixels to 64 MiB. Actual peak memory depends on the
+        browser and device. The Python CLI supports larger files, subject to
+        available memory and processing time.
+      </p>
+    </details>
+
+    <script src="encoder.js"></script>
+    <script src="container.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
